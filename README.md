@@ -85,6 +85,26 @@ decides a flag: network error, cold start, quota limit or unknown key. It beats 
 RequestID, EvaluatedLocally}` (same exposure rules as `GetFeatureFlag`). `OnFlagsChange(changed, stale)` registers
 reload hooks (used by the OpenFeature provider for its events).
 
+## MCP analytics
+
+Wrap the typed tool handlers of your MCP server (`github.com/modelcontextprotocol/go-sdk`) so each call
+sends `$mcp_tool_call` (`tool`, `ok`, `harness`, `model`, `mcp_session_id`, `intent`; never arguments or
+results). Latency and error rates belong in Watchtower.
+
+```go
+opts := lucida.MCPOptions[*mcp.CallToolRequest, *mcp.CallToolResult]{
+	Info: func(r *mcp.CallToolRequest) lucida.MCPInfo {
+		ci := r.Session.InitializeParams().ClientInfo
+		return lucida.MCPInfo{Harness: ci.Name, HarnessVersion: ci.Version, SessionID: r.Session.ID()}
+	},
+	IsError: func(r *mcp.CallToolResult) bool { return r != nil && r.IsError },
+}
+mcp.AddTool(server, &mcp.Tool{Name: "search"}, lucida.WrapMCPTool(lc, "search", opts, search))
+// collectFeedback: a send_feedback tool that sends $mcp_feedback {missing_capability, text}
+mcp.AddTool(server, &mcp.Tool{Name: lucida.MCPFeedbackTool, Description: lucida.MCPFeedbackToolDescription},
+	lucida.MCPFeedbackHandler[*mcp.CallToolRequest, *mcp.CallToolResult, any](lc, opts))
+```
+
 ## Tests
 
 ```sh
